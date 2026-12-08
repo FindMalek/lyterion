@@ -166,7 +166,11 @@ async function ensureMounts(applicationId, mounts = []) {
 	}
 }
 
-const KEPT_ON_DEPLOY = ["LYTERION_PLAYER_TOKEN"];
+const KEPT_ON_DEPLOY = [
+	"LYTERION_PLAYER_TOKEN",
+	"LYTERION_UMAMI_URL",
+	"LYTERION_UMAMI_WEBSITE_ID",
+];
 
 async function deployApp(environment, app) {
 	const application = await ensureApplication(environment, app.name);

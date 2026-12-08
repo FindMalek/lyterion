@@ -53,6 +53,9 @@
 		"./onboarding": {
 			"default": "./src/onboarding/index.ts"
 		},
+		"./telemetry/report": {
+			"default": "./src/telemetry/report.ts"
+		},
 		"./spotify/audit": {
 			"default": "./src/spotify/audit.ts"
 		},

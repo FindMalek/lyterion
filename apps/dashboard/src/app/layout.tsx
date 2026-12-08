@@ -2,6 +2,7 @@ import "@lyterion/ui/styles/globals.css";
 
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Script from "next/script";
 
 import AppProviders from "@/components/layout/app-providers";
 import { getSiteUrl } from "@/lib/site-url";
@@ -40,6 +41,7 @@ export default function RootLayout({
 		>
 			<body className="antialiased">
 				<AppProviders>{children}</AppProviders>
+				<Script src="/analytics.js" strategy="afterInteractive" />
 			</body>
 		</html>
 	);
