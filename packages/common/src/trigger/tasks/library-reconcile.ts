@@ -8,8 +8,9 @@ import { eq } from "drizzle-orm";
 
 import { createPlacer, loadAcquireJob } from "../../acquire/persist";
 import { lrcPath } from "../../library/extras";
+import { insideLibrary } from "../../library/inside";
 import type { AudioFormat, ProviderId } from "../../providers/types";
-import { insideLibrary, reconcilePlan } from "../../reconcile/plan";
+import { reconcilePlan } from "../../reconcile/plan";
 import { requestScan } from "./navidrome-scan";
 import { writeAllPlaylists } from "./playlists-write";
 

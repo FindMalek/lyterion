@@ -14,6 +14,7 @@ import {
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { loadAcquireJob } from "../acquire/persist";
+import { insideLibrary } from "../library/inside";
 import { libraryRelativePath } from "../library/layout";
 
 export type ReconcileMove = {
@@ -69,16 +70,6 @@ async function referencedRecordings(): Promise<Set<string>> {
 	return refs;
 }
 
-// D-012: only files Lyterion wrote, and only inside its own subtree.
-export function insideLibrary(
-	file: string,
-	musicDir: string,
-	librarySubdir: string,
-): boolean {
-	const root = path.resolve(musicDir, librarySubdir) + path.sep;
-	return path.resolve(file).startsWith(root);
-}
-
 export async function reconcilePlan(options: {
 	musicDir: string;
 	librarySubdir: string;
@@ -100,6 +91,8 @@ export async function reconcilePlan(options: {
 	for (const file of files) {
 		if (!insideLibrary(file.path, options.musicDir, options.librarySubdir))
 			continue;
+		// Added by hand: nothing on Spotify points at these, and that doesn't make them unwanted.
+		if (file.recordingId?.startsWith("wish-")) continue;
 		if (!file.recordingId || !refs.has(file.recordingId)) {
 			plan.removals.push({
 				fileId: file.id,

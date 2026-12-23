@@ -46,6 +46,8 @@ export const recording = pgTable(
 			.default("pending"),
 		placedReleaseIds: text("placed_release_ids").array().notNull().default([]),
 		generation: integer("generation").notNull().default(0),
+		// A trial song someone liked or put in a playlist: never removed (D-055).
+		keptAt: timestamp("kept_at"),
 		updatedAt: timestamp("updated_at").defaultNow().notNull(),
 	},
 	(table) => [index("recording_status_idx").on(table.status)],

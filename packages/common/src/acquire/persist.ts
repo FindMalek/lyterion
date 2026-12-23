@@ -32,6 +32,7 @@ import type { Candidate, RecordingTarget } from "../providers/types";
 import { youtubeThumbnailUrls } from "../providers/youtube";
 import { CUSTOM_TRACK_PREFIX, linkOf } from "../wishlist/custom";
 import { oembedMeta } from "../wishlist/resolve";
+import { trialFolder } from "../wishlist/trial";
 import type { AcquireOutcome, VerifiedOk } from "./acquire";
 import { pacer } from "./pace";
 
@@ -220,7 +221,7 @@ export function createPlacer(job: AcquireJob, options: PlaceOptions) {
 			(target.linkUrl
 				? await linkCover(target.linkUrl, `${staged}.cover-src.jpg`)
 				: null);
-		const relativePath = libraryRelativePath({
+		const layout = libraryRelativePath({
 			albumArtist: placement.albumArtist,
 			artist: target.artists[0] ?? "Unknown Artist",
 			album: placement.album,
@@ -232,6 +233,10 @@ export function createPlacer(job: AcquireJob, options: PlaceOptions) {
 			compilation: placement.type === "compilation",
 			extension,
 		});
+		const relativePath = path.join(
+			trialFolder(target.recordingId) ?? "",
+			layout,
+		);
 		const tags = buildTags({
 			title: target.title,
 			artists: target.artists,

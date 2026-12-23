@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { insideLibrary } from "../plan";
+import { insideLibrary } from "../../library/inside";
 
 describe("insideLibrary (D-012)", () => {
 	it("only allows paths inside Lyterion's own subtree", () => {
