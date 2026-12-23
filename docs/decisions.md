@@ -630,6 +630,6 @@ never removed, whatever is asked later. `trial/remove` comes with the users whos
 their names, while someone else used Navidrome since the song came. Otherwise it moves the folder to `lyterion/.removed/<id>/` (hidden from
 Navidrome, purged daily after 30 days) and only when every file of the recording is owned and inside its own folder,
 with nothing in there that Lyterion didn't write.
-A trial gets one try: no review item, no push, and later runs don't pick it up. A kept one stays where it is, since
+A trial gets one try: no review item, no push, and later runs don't pick it up. The weekly upgrade leaves it alone until it is kept. A kept one stays where it is, since
 a move could change its Navidrome id and lose the like. Reconcile no longer lists wishes for removal: nothing on Spotify
 points at a song added by hand.
