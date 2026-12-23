@@ -1,8 +1,9 @@
 import { db } from "@lyterion/db";
 import { recording } from "@lyterion/db/schema/library";
 import { migrationRun } from "@lyterion/db/schema/run";
-import { and, count, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, count, eq, inArray, lt, notLike, sql } from "drizzle-orm";
 
+import { TRIAL_PREFIX } from "../wishlist/trial";
 import type { AcquireTodo } from "./persist";
 
 // A run marks its whole backlog `waiting` once, then keeps a small window `queued`; finishing tracks pull the next ones (#4).
@@ -27,12 +28,17 @@ export async function releaseStaleClaims(): Promise<number> {
 	return rows.length;
 }
 
-/** The run's backlog: everything never placed or not found last time. Placed tracks are never redone. */
+/** The run's backlog: everything never placed or not found last time. Placed tracks are never redone, and a trial gets one try: landing weeks later, nobody would be waiting for it. */
 export async function markWaiting(): Promise<number> {
 	const rows = await db
 		.update(recording)
 		.set({ status: "waiting", updatedAt: new Date() })
-		.where(inArray(recording.status, ["resolved", "missing"]))
+		.where(
+			and(
+				inArray(recording.status, ["resolved", "missing"]),
+				notLike(recording.id, `${TRIAL_PREFIX}%`),
+			),
+		)
 		.returning({ id: recording.id });
 	return rows.length;
 }

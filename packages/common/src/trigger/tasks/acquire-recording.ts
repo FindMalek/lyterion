@@ -34,6 +34,7 @@ import type { Provider } from "../../providers/types";
 import { createAcoustidClient } from "../../verify/acoustid";
 import { matchesDeezerPreview, verifyFile } from "../../verify/index";
 import { WISHLIST_RUN_KIND } from "../../wishlist/custom";
+import { isTrial } from "../../wishlist/trial";
 import { lidarrRequestTask } from "./lidarr-request";
 import { navidromeScanTask, requestScan } from "./navidrome-scan";
 
@@ -71,6 +72,7 @@ export async function acquireOne(
 		maxSampleRateHz: env.LYTERION_MAX_SAMPLE_RATE_HZ,
 	};
 
+	const trial = isTrial(payload.recordingId);
 	await setRecordingStatus(payload.recordingId, "searching");
 	const outcome = await acquireRecording(job.target, {
 		providers,
@@ -99,8 +101,12 @@ export async function acquireOne(
 			),
 		place: createPlacer(job, placeOptions),
 		pick: groq ? groqPickAsk(groq.apiKey) : undefined,
-		keepForReview: (path) =>
-			moveToReview(env.LYTERION_STAGING_DIR, payload.recordingId, path),
+		...(trial
+			? {}
+			: {
+					keepForReview: (path: string) =>
+						moveToReview(env.LYTERION_STAGING_DIR, payload.recordingId, path),
+				}),
 	});
 
 	if (outcome.status === "paused") {
@@ -110,6 +116,12 @@ export async function acquireOne(
 		return { status: "paused" as const, reason: outcome.reason };
 	}
 
+	if (trial && outcome.status !== "placed") {
+		await setRecordingStatus(payload.recordingId, "skipped");
+		await countAndContinue(payload.runId, false);
+		logger.info("trial skipped", { errors: outcome.errors });
+		return { status: "skipped" as const };
+	}
 	await recordOutcome(job, outcome);
 	if (outcome.status === "placed") {
 		const albumGain = await albumGainAfterPlace(
@@ -143,12 +155,15 @@ async function countAndContinue(runId: number, placed: boolean) {
 	if (stageComplete(progress)) await closeRun(runId);
 }
 
-async function isWishlistRun(runId: number) {
+async function wishlistRun(runId: number) {
 	const [run] = await db
 		.select({ options: migrationRun.options })
 		.from(migrationRun)
 		.where(eq(migrationRun.id, runId));
-	return run?.options.kind === WISHLIST_RUN_KIND;
+	return {
+		wish: run?.options.kind === WISHLIST_RUN_KIND,
+		trial: run?.options.trial === true,
+	};
 }
 
 /** Exactly one caller closes the run: scans, asks Lidarr for the rest and tells the owner. */
@@ -157,8 +172,9 @@ export async function closeRun(runId: number) {
 		await finishRun(runId, "done");
 		await navidromeScanTask.trigger({ force: true });
 		// A wishlist track is one song, not a library to complete.
-		if (!(await isWishlistRun(runId)))
-			await lidarrRequestTask.trigger(undefined);
+		const { wish, trial } = await wishlistRun(runId);
+		if (!wish) await lidarrRequestTask.trigger(undefined);
+		if (trial) return;
 		const summary = await runSummary();
 		await notifyOwner({
 			kind: "run_finished",

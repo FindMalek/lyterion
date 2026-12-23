@@ -619,3 +619,17 @@ Most of the existing library has no genre, so the player's genres page is empty 
 are matched to a recording but not owned. It only writes when the file has no genre at all, writes only that tag
 (merge mode, nothing else is rewritten), and is a dry run unless triggered with `{ "apply": true }`. The dry run
 returns how many files would change and a sample of 20. Every other part of D-012 stands.
+
+## D-055 Songs on trial (2026-12-23, narrows D-012)
+
+lodesong fetches a few new songs a week and gives them a week (FindMalek/lodesong#755). A trial is a wish with its
+own id (`wish-trial-<uuid>`) and its own folder, `lyterion/_finds/<id>/`, so it never shares a path with another song:
+placing renames over whatever has the same name, and a trial must not take over a file that was kept.
+lodesong decides, since it knows the likes and playlists. `trial/keep` stamps `recording.kept_at`, and a stamped one is
+never removed, whatever is asked later. `trial/remove` comes with the users whose likes lodesong read; it is refused, with
+their names, while someone else used Navidrome since the song came. Otherwise it moves the folder to `lyterion/.removed/<id>/` (hidden from
+Navidrome, purged daily after 30 days, put back if its removal was cut off halfway) and only when every file of the recording is owned and inside its own folder,
+with nothing in there that Lyterion didn't write.
+A trial gets one try: no review item, no push, and later runs don't pick it up. The weekly upgrade leaves it alone until it is kept. A kept one stays where it is, since
+a move could change its Navidrome id and lose the like. Reconcile no longer lists wishes for removal: nothing on Spotify
+points at a song added by hand.

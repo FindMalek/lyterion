@@ -1,6 +1,18 @@
 import { db } from "@lyterion/db";
 import { libraryFile, recording } from "@lyterion/db/schema/library";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	inArray,
+	isNotNull,
+	isNull,
+	notLike,
+	or,
+	sql,
+} from "drizzle-orm";
+
+import { TRIAL_PREFIX } from "../wishlist/trial";
 
 export const OWNER_FLAG_PRIORITY = 4;
 
@@ -31,7 +43,7 @@ export async function flagFromSignals(
 	return ids;
 }
 
-/** Owned flagged files, top priority first (D-023); never files Lyterion didn't write (D-012). */
+/** Owned flagged files, top priority first (D-023); never files Lyterion didn't write (D-012) or a song still on trial (D-055). */
 export async function filesToUpgrade(fileIds?: number[], limit = 200) {
 	return db
 		.select({
@@ -45,6 +57,10 @@ export async function filesToUpgrade(fileIds?: number[], limit = 200) {
 			and(
 				eq(libraryFile.owned, true),
 				isNotNull(libraryFile.upgradeReason),
+				or(
+					isNotNull(recording.keptAt),
+					notLike(recording.id, `${TRIAL_PREFIX}%`),
+				),
 				fileIds ? inArray(libraryFile.id, fileIds) : sql`true`,
 			),
 		)

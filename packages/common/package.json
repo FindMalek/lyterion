@@ -11,8 +11,17 @@
 		".": {
 			"default": "./src/index.ts"
 		},
+		"./wishlist/listeners": {
+			"default": "./src/wishlist/listeners.ts"
+		},
+		"./wishlist/remove": {
+			"default": "./src/wishlist/remove.ts"
+		},
 		"./wishlist/resolve": {
 			"default": "./src/wishlist/resolve.ts"
+		},
+		"./wishlist/trial": {
+			"default": "./src/wishlist/trial.ts"
 		},
 		"./wishlist/add": {
 			"default": "./src/wishlist/add.ts"

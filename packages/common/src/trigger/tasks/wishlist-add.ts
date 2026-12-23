@@ -34,7 +34,7 @@ export const wishlistAddTask = task({
 					durationMs: meta.durationMs,
 					preferredSpotifyTrackId: customTrackId(
 						meta,
-						payload.recordingId.replace(/^wish-/, ""),
+						payload.recordingId.replace(/^wish-(trial-)?/, ""),
 					),
 					status: "queued",
 					updatedAt: new Date(),

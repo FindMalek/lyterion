@@ -24,7 +24,7 @@ function configureTrigger() {
 export async function triggerTask(
 	id: string,
 	payload: unknown,
-	options?: { priority?: number },
+	options?: { priority?: number; ttl?: string },
 ): Promise<void> {
 	configureTrigger();
 	try {

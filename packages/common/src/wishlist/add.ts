@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import { db } from "@lyterion/db";
-import { recording } from "@lyterion/db/schema/library";
+import { libraryFile, recording } from "@lyterion/db/schema/library";
 import { migrationRun } from "@lyterion/db/schema/run";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 
 import { StartRunError, triggerTask } from "../pipeline/start";
 import {
@@ -12,6 +12,7 @@ import {
 	WISHLIST_RUN_KIND,
 } from "./custom";
 import { quickWish, type WishMeta } from "./resolve";
+import { TRIAL_PREFIX } from "./trial";
 
 // Trigger.dev reads priority as seconds ahead in the queue: someone waiting at the player jumps the backlog.
 export const WISHLIST_PRIORITY_S = 600;
@@ -42,6 +43,7 @@ export function customTrackId(meta: WishMeta, id: string): string {
 export async function addWish(
 	input: string,
 	deps: WishDeps = {},
+	{ trial = false }: { trial?: boolean } = {},
 ): Promise<{ runId: number; recordingId: string; meta: WishMeta }> {
 	const [live] = await db
 		.select({ id: migrationRun.id })
@@ -56,14 +58,14 @@ export async function addWish(
 	const meta = await (deps.quick ?? quickWish)(input);
 	const known = meta.durationMs > 0;
 	const id = randomUUID();
-	const recordingId = `wish-${id}`;
+	const recordingId = `${trial ? TRIAL_PREFIX : "wish-"}${id}`;
 	const [run] = await db
 		.insert(migrationRun)
 		.values({
 			stages: {
 				acquire: { status: "running", total: 1, done: 0, failed: 0 },
 			},
-			options: { kind: WISHLIST_RUN_KIND, input },
+			options: { kind: WISHLIST_RUN_KIND, input, trial },
 		})
 		.returning({ id: migrationRun.id });
 	if (!run) throw new Error("could not start the run");
@@ -98,6 +100,8 @@ export type WishState = {
 	stage: string;
 	title?: string;
 	artists?: string[];
+	/** The song in Navidrome, once a scan has found the file. */
+	songId?: string;
 };
 
 const WORKING = new Set([
@@ -119,8 +123,26 @@ export async function wishState(recordingId: string): Promise<WishState> {
 	const named = { title: rec.title, artists: rec.artists };
 	if (WORKING.has(rec.status))
 		return { status: "working", stage: rec.status, ...named };
-	if (rec.status === "placed")
-		return { status: "placed", stage: rec.status, ...named };
+	// `linked` is a placed file that Navidrome has scanned.
+	if (rec.status === "placed" || rec.status === "linked") {
+		const [file] = await db
+			.select({ songId: libraryFile.navidromeSongId })
+			.from(libraryFile)
+			.where(
+				and(
+					eq(libraryFile.recordingId, rec.id),
+					eq(libraryFile.owned, true),
+					isNotNull(libraryFile.navidromeSongId),
+				),
+			)
+			.limit(1);
+		return {
+			status: "placed",
+			stage: rec.status,
+			...named,
+			...(file?.songId ? { songId: file.songId } : {}),
+		};
+	}
 	if (rec.status === "review")
 		return { status: "review", stage: rec.status, ...named };
 	return { status: "missing", stage: rec.status, ...named };
