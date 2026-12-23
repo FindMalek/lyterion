@@ -28,6 +28,14 @@ export async function keepTrial(recordingId: string): Promise<boolean> {
 	return rows.length > 0;
 }
 
+export async function isRecorded(recordingId: string): Promise<boolean> {
+	const rows = await db
+		.select({ id: recording.id })
+		.from(recording)
+		.where(eq(recording.id, recordingId));
+	return rows.length > 0;
+}
+
 export type RemoveResult = { removed: boolean; reason?: string };
 
 export async function removeTrial(

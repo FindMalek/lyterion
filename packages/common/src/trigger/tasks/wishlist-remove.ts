@@ -1,8 +1,8 @@
 import { env } from "@lyterion/env/server";
-import { logger, schedules, task } from "@trigger.dev/sdk";
+import { logger, queue, schedules, task } from "@trigger.dev/sdk";
 
 import { uncheckedListeners } from "../../wishlist/listeners";
-import { removeTrial } from "../../wishlist/remove";
+import { isRecorded, removeTrial } from "../../wishlist/remove";
 import { purgeRemoved } from "../../wishlist/trial";
 import { requestScan } from "./navidrome-scan";
 
@@ -11,10 +11,12 @@ const options = () => ({
 	librarySubdir: env.LYTERION_LIBRARY_SUBDIR,
 });
 
-// Its own queue: behind hour-long downloads the request would outlive its ttl.
+// Its own queue: behind hour-long downloads the request would outlive its ttl. One at a time, so the purge never meets a removal halfway.
+const removeQueue = queue({ name: "wishlist-remove", concurrencyLimit: 1 });
+
 export const wishlistRemoveTask = task({
 	id: "wishlist.remove",
-	queue: { name: "wishlist-remove", concurrencyLimit: 1 },
+	queue: removeQueue,
 	maxDuration: 300,
 	retry: { maxAttempts: 1 },
 	run: async (payload: {
@@ -40,5 +42,10 @@ export const wishlistPurgeDaily = schedules.task({
 	id: "wishlist.purge.daily",
 	cron: "30 4 * * *",
 	maxDuration: 300,
-	run: async () => ({ purged: await purgeRemoved(options()) }),
+	queue: removeQueue,
+	run: async () => {
+		const result = await purgeRemoved(options(), isRecorded);
+		if (result.restored) await requestScan();
+		return result;
+	},
 });

@@ -79,6 +79,7 @@ describe("moving a trial away", () => {
 	let options = OPTIONS;
 	let root = "";
 	let made = "";
+	const gone = async () => false;
 	beforeEach(async () => {
 		made = await mkdtemp(path.join(tmpdir(), "trial-"));
 		options = { musicDir: made, librarySubdir: "lyterion" };
@@ -105,6 +106,18 @@ describe("moving a trial away", () => {
 		]);
 	});
 
+	it("puts a song back instead of purging it when its removal was cut off", async () => {
+		await moveTrialAway(ONE, options, new Date("2026-01-01T00:00:00Z"));
+		expect(await purgeRemoved(options, async () => true)).toEqual({
+			purged: 0,
+			restored: 1,
+		});
+		expect((await readdir(path.join(root, "_finds"))).sort()).toEqual([
+			ONE,
+			TWO,
+		]);
+	});
+
 	it("puts a song back where it was", async () => {
 		const song = path.join(root, "_finds", ONE, "A/B/01 x.opus");
 		await moveTrialAway(ONE, options);
@@ -118,11 +131,17 @@ describe("moving a trial away", () => {
 			new Date(now.getTime() + days * 86_400_000);
 		expect(await moveTrialAway(ONE, options, now)).toBe(true);
 		expect(await readdir(path.join(root, "_finds"))).toEqual([TWO]);
-		expect(await purgeRemoved(options, daysOn(29))).toBe(0);
+		expect(await purgeRemoved(options, gone, daysOn(29))).toEqual({
+			purged: 0,
+			restored: 0,
+		});
 		const kept = path.join(root, ".removed", ONE, "A/B");
 		expect(await readFile(path.join(kept, "01 x.opus"), "utf8")).toBe(ONE);
 		expect((await readdir(kept)).sort()).toEqual(["01 x.lrc", "01 x.opus"]);
-		expect(await purgeRemoved(options, daysOn(31))).toBe(1);
+		expect(await purgeRemoved(options, gone, daysOn(31))).toEqual({
+			purged: 1,
+			restored: 0,
+		});
 		expect(await readdir(path.join(root, ".removed"))).toEqual([".ndignore"]);
 		expect(await moveTrialAway(ONE, options)).toBe(false);
 		await rm(root, { recursive: true });

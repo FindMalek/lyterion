@@ -134,10 +134,12 @@ export async function moveTrialBack(
 	);
 }
 
+/** A song that still has its recording was cut off halfway through its removal: it goes back. */
 export async function purgeRemoved(
 	options: LibraryOptions,
+	recorded: (recordingId: string) => Promise<boolean>,
 	now = new Date(),
-): Promise<number> {
+): Promise<{ purged: number; restored: number }> {
 	const removed = path.join(
 		options.musicDir,
 		options.librarySubdir,
@@ -145,12 +147,18 @@ export async function purgeRemoved(
 	);
 	const before = now.getTime() - REMOVED_KEEP_DAYS * 86_400_000;
 	let purged = 0;
+	let restored = 0;
 	for (const name of await readdir(removed).catch(() => [])) {
 		if (!isTrial(name)) continue;
+		if (await recorded(name)) {
+			await moveTrialBack(name, options);
+			restored++;
+			continue;
+		}
 		const dir = path.join(removed, name);
 		if ((await stat(dir)).mtimeMs >= before) continue;
 		await rm(dir, { recursive: true, force: true });
 		purged++;
 	}
-	return purged;
+	return { purged, restored };
 }
