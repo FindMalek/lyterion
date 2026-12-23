@@ -8,11 +8,13 @@ import {
 	TransactionRollbackError,
 } from "drizzle-orm";
 
+import type { NativeUser } from "../navidrome/native";
 import {
 	isTrial,
 	type LibraryOptions,
 	moveTrialAway,
 	removalBlock,
+	uncheckedUsers,
 } from "./trial";
 
 /** Remembered here, not only in the player: a player restored from an old backup can't have it removed. */
@@ -24,6 +26,20 @@ export async function keepTrial(recordingId: string): Promise<boolean> {
 		.where(eq(recording.id, recordingId))
 		.returning({ id: recording.id });
 	return rows.length > 0;
+}
+
+/** Null when the trial is already gone. */
+export async function uncheckedSince(
+	recordingId: string,
+	checked: string[],
+	users: () => Promise<NativeUser[]>,
+): Promise<string[] | null> {
+	const [rec] = await db
+		.select({ createdAt: recording.createdAt })
+		.from(recording)
+		.where(eq(recording.id, recordingId))
+		.limit(1);
+	return rec ? uncheckedUsers(await users(), checked, rec.createdAt) : null;
 }
 
 export type RemoveResult = { removed: boolean; reason?: string };

@@ -1,9 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { followedArtists } from "@lyterion/common/library/followed-artists";
 import { playerSummary } from "@lyterion/common/library/player-summary";
+import { createNativeClient } from "@lyterion/common/navidrome/native";
 import { StartRunError, triggerTask } from "@lyterion/common/pipeline/start";
 import { addWish, wishState } from "@lyterion/common/wishlist/add";
-import { keepTrial } from "@lyterion/common/wishlist/remove";
+import { keepTrial, uncheckedSince } from "@lyterion/common/wishlist/remove";
 import { quickWish, searchCandidates } from "@lyterion/common/wishlist/resolve";
 import { isTrial } from "@lyterion/common/wishlist/trial";
 import { env } from "@lyterion/env/server";
@@ -99,16 +100,38 @@ export const playerRouter = {
 		})),
 	trialRemove: playerProcedure
 		.route({ method: "POST", path: "/player/trial/remove" })
-		.input(trialInput)
-		.handler(async ({ input }) => {
+		.input(
+			trialInput.extend({ checked: z.array(z.string().max(255)).max(1000) }),
+		)
+		.handler(async ({ input: { recordingId, checked } }) => {
+			const {
+				LYTERION_NAVIDROME_URL: url,
+				LYTERION_NAVIDROME_USER: user,
+				LYTERION_NAVIDROME_PASSWORD: password,
+			} = env;
+			if (!url || !user || !password)
+				throw new ORPCError("PRECONDITION_FAILED", {
+					message: "navidrome isn't set up",
+				});
+			const navidrome = createNativeClient({ url, user, password });
+			const unchecked = await uncheckedSince(
+				recordingId,
+				checked,
+				navidrome.users,
+			);
+			if (unchecked?.length) return { asked: false, unchecked };
 			try {
-				await triggerTask("wishlist.remove", input, { ttl: REMOVE_TTL });
+				await triggerTask(
+					"wishlist.remove",
+					{ recordingId },
+					{ ttl: REMOVE_TTL },
+				);
 			} catch (err) {
 				if (err instanceof StartRunError)
 					throw new ORPCError("PRECONDITION_FAILED", { message: err.message });
 				throw err;
 			}
-			return { asked: true };
+			return { asked: true, unchecked: [] };
 		}),
 	wishlistStatus: playerProcedure
 		.route({ method: "POST", path: "/player/wishlist/status" })

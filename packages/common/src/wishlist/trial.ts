@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 
 import { insideLibrary } from "../library/inside";
+import type { NativeUser } from "../navidrome/native";
 
 export const TRIAL_PREFIX = "wish-trial-";
 const TRIAL_ID = /^wish-trial-[0-9a-f-]{36}$/;
@@ -43,6 +44,23 @@ export function removalBlock(
 	return foreign ? "it has a file outside its own folder" : null;
 }
 
+/** Who used Navidrome since the song came without the player having read their likes: one of them may have liked it. */
+export function uncheckedUsers(
+	users: NativeUser[],
+	checked: string[],
+	since: Date,
+): string[] {
+	const seen = new Set(checked.map((name) => name.toLowerCase()));
+	return users
+		.filter(
+			(user) =>
+				!seen.has(user.userName.toLowerCase()) &&
+				user.lastAccessAt &&
+				new Date(user.lastAccessAt) >= since,
+		)
+		.map((user) => user.userName);
+}
+
 /** Moves a trial's folder out of Navidrome's sight, where it can be taken back for 30 days. */
 export async function moveTrialAway(
 	recordingId: string,
@@ -59,8 +77,10 @@ export async function moveTrialAway(
 	try {
 		await rename(path.join(root, folder), dest);
 	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") return false;
-		throw err;
+		if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		// Throws when the music folder isn't mounted, which must not pass for a removal.
+		await stat(path.join(root, FINDS_DIR));
+		return false;
 	}
 	await utimes(dest, now, now);
 	return true;

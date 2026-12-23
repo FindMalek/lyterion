@@ -15,6 +15,7 @@ import {
 	purgeRemoved,
 	removalBlock,
 	trialFolder,
+	uncheckedUsers,
 } from "../trial";
 
 const ONE = "wish-trial-11111111-1111-4111-8111-111111111111";
@@ -48,6 +49,18 @@ describe("removalBlock (D-055)", () => {
 	});
 });
 
+it("names whoever used navidrome since the song came and wasn't checked", () => {
+	const since = new Date("2026-12-10T00:00:00Z");
+	const users = [
+		{ userName: "Owner", lastAccessAt: "2026-12-20T00:00:00Z" },
+		{ userName: "partner", lastAccessAt: "2026-12-11T00:00:00Z" },
+		{ userName: "old guest", lastAccessAt: "2026-10-01T00:00:00Z" },
+		{ userName: "never", lastAccessAt: null },
+	];
+	expect(uncheckedUsers(users, ["owner"], since)).toEqual(["partner"]);
+	expect(uncheckedUsers(users, ["owner", "partner"], since)).toEqual([]);
+});
+
 describe("moving a trial away", () => {
 	let options = OPTIONS;
 	let root = "";
@@ -76,5 +89,7 @@ describe("moving a trial away", () => {
 		expect(await purgeRemoved(options, daysOn(31))).toBe(1);
 		expect(await readdir(path.join(root, ".removed"))).toEqual([".ndignore"]);
 		expect(await moveTrialAway(ONE, options)).toBe(false);
+		await rm(root, { recursive: true });
+		await expect(moveTrialAway(TWO, options)).rejects.toThrow(/ENOENT/);
 	});
 });

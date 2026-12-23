@@ -4,6 +4,8 @@ const TIMEOUT_MS = 30_000;
 
 export type NativeSong = { id: string; path?: string };
 
+export type NativeUser = { userName: string; lastAccessAt?: string | null };
+
 const SONG_PAGE = 500;
 
 export type NativePlaylist = {
@@ -63,6 +65,8 @@ export function createNativeClient(
 				if (page.length < SONG_PAGE) return songs;
 			}
 		},
+		/** Everyone on this Navidrome: an admin only. */
+		users: () => call<NativeUser[]>("/api/user?_end=10000"),
 		playlists: () => call<NativePlaylist[]>("/api/playlist?_end=10000"),
 		/** Stop syncing a playlist from its file: it keeps its songs and id, and becomes editable everywhere. */
 		async stopSync(id: string): Promise<void> {

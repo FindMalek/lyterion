@@ -626,7 +626,8 @@ lodesong fetches a few new songs a week and gives them a week (FindMalek/lodeson
 own id (`wish-trial-<uuid>`) and its own folder, `lyterion/_finds/<id>/`, so it never shares a path with another song:
 placing renames over whatever has the same name, and a trial must not take over a file that was kept.
 lodesong decides, since it knows the likes and playlists. `trial/keep` stamps `recording.kept_at`, and a stamped one is
-never removed, whatever is asked later. `trial/remove` moves the folder to `lyterion/.removed/<id>/` (hidden from
+never removed, whatever is asked later. `trial/remove` comes with the users whose likes lodesong read; it is refused, with
+their names, while someone else used Navidrome since the song came. Otherwise it moves the folder to `lyterion/.removed/<id>/` (hidden from
 Navidrome, purged after 30 days) and only when every file of the recording is owned and inside its own folder.
 A trial gets one try: no review item, no push, and later runs don't pick it up. A kept one stays where it is, since
 a move could change its Navidrome id and lose the like. Reconcile no longer lists wishes for removal: nothing on Spotify
