@@ -4,9 +4,9 @@ import { playerSummary } from "@lyterion/common/library/player-summary";
 import { createNativeClient } from "@lyterion/common/navidrome/native";
 import { StartRunError, triggerTask } from "@lyterion/common/pipeline/start";
 import { addWish, wishState } from "@lyterion/common/wishlist/add";
-import { keepTrial, uncheckedSince } from "@lyterion/common/wishlist/remove";
+import { keepTrial } from "@lyterion/common/wishlist/remove";
 import { quickWish, searchCandidates } from "@lyterion/common/wishlist/resolve";
-import { isTrial } from "@lyterion/common/wishlist/trial";
+import { isTrial, uncheckedUsers } from "@lyterion/common/wishlist/trial";
 import { env } from "@lyterion/env/server";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
@@ -101,9 +101,12 @@ export const playerRouter = {
 	trialRemove: playerProcedure
 		.route({ method: "POST", path: "/player/trial/remove" })
 		.input(
-			trialInput.extend({ checked: z.array(z.string().max(255)).max(1000) }),
+			trialInput.extend({
+				checked: z.array(z.string().max(255)).max(1000),
+				since: z.number().int().positive(),
+			}),
 		)
-		.handler(async ({ input: { recordingId, checked } }) => {
+		.handler(async ({ input: { recordingId, checked, since } }) => {
 			const {
 				LYTERION_NAVIDROME_URL: url,
 				LYTERION_NAVIDROME_USER: user,
@@ -114,12 +117,12 @@ export const playerRouter = {
 					message: "navidrome isn't set up",
 				});
 			const navidrome = createNativeClient({ url, user, password });
-			const unchecked = await uncheckedSince(
-				recordingId,
+			const unchecked = uncheckedUsers(
+				await navidrome.users(),
 				checked,
-				navidrome.users,
+				new Date(since),
 			);
-			if (unchecked?.length) return { asked: false, unchecked };
+			if (unchecked.length) return { asked: false, unchecked };
 			try {
 				await triggerTask(
 					"wishlist.remove",
