@@ -47,16 +47,20 @@ export function removalBlock(
 /** Who used Navidrome since the song came without the player having read their likes: one of them may have liked it. */
 export function uncheckedUsers(
 	users: NativeUser[],
+	self: string,
 	checked: string[],
 	since: Date,
 ): string[] {
-	const seen = new Set(checked.map((name) => name.toLowerCase()));
+	const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+	// An answer without the account that asked isn't the whole list.
+	if (!users.some((user) => same(user.userName, self)))
+		throw new Error("navidrome didn't list its users");
+	const idle = ({ lastAccessAt }: NativeUser) =>
+		lastAccessAt === null || new Date(lastAccessAt ?? Number.NaN) < since;
 	return users
 		.filter(
 			(user) =>
-				!seen.has(user.userName.toLowerCase()) &&
-				user.lastAccessAt &&
-				new Date(user.lastAccessAt) >= since,
+				!checked.some((name) => same(name, user.userName)) && !idle(user),
 		)
 		.map((user) => user.userName);
 }

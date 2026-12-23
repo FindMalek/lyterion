@@ -57,8 +57,15 @@ it("names whoever used navidrome since the song came and wasn't checked", () => 
 		{ userName: "old guest", lastAccessAt: "2026-10-01T00:00:00Z" },
 		{ userName: "never", lastAccessAt: null },
 	];
-	expect(uncheckedUsers(users, ["owner"], since)).toEqual(["partner"]);
-	expect(uncheckedUsers(users, ["owner", "partner"], since)).toEqual([]);
+	expect(uncheckedUsers(users, "owner", ["OWNER"], since)).toEqual(["partner"]);
+	expect(uncheckedUsers(users, "owner", ["owner", "Partner"], since)).toEqual(
+		[],
+	);
+	const odd = [...users, { userName: "undated" }];
+	expect(uncheckedUsers(odd, "owner", ["owner", "partner"], since)).toEqual([
+		"undated",
+	]);
+	expect(() => uncheckedUsers([], "owner", ["owner"], since)).toThrow(/list/);
 });
 
 describe("moving a trial away", () => {

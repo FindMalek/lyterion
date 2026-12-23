@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { getCredentials } from "@lyterion/common/credentials";
 import { followedArtists } from "@lyterion/common/library/followed-artists";
 import { playerSummary } from "@lyterion/common/library/player-summary";
 import { createNativeClient } from "@lyterion/common/navidrome/native";
@@ -107,18 +108,14 @@ export const playerRouter = {
 			}),
 		)
 		.handler(async ({ input: { recordingId, checked, since } }) => {
-			const {
-				LYTERION_NAVIDROME_URL: url,
-				LYTERION_NAVIDROME_USER: user,
-				LYTERION_NAVIDROME_PASSWORD: password,
-			} = env;
-			if (!url || !user || !password)
+			const creds = await getCredentials("navidrome");
+			if (!creds)
 				throw new ORPCError("PRECONDITION_FAILED", {
 					message: "navidrome isn't set up",
 				});
-			const navidrome = createNativeClient({ url, user, password });
 			const unchecked = uncheckedUsers(
-				await navidrome.users(),
+				await createNativeClient(creds).users(),
+				creds.user,
 				checked,
 				new Date(since),
 			);
