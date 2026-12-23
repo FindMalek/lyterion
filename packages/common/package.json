@@ -11,8 +11,8 @@
 		".": {
 			"default": "./src/index.ts"
 		},
-		"./navidrome/native": {
-			"default": "./src/navidrome/native.ts"
+		"./wishlist/listeners": {
+			"default": "./src/wishlist/listeners.ts"
 		},
 		"./wishlist/remove": {
 			"default": "./src/wishlist/remove.ts"

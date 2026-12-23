@@ -12,8 +12,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
 	moveTrialAway,
+	moveTrialBack,
 	purgeRemoved,
 	removalBlock,
+	strayFiles,
 	trialFolder,
 	uncheckedUsers,
 } from "../trial";
@@ -61,9 +63,14 @@ it("names whoever used navidrome since the song came and wasn't checked", () => 
 	expect(uncheckedUsers(users, "owner", ["owner", "Partner"], since)).toEqual(
 		[],
 	);
-	const odd = [...users, { userName: "undated" }];
+	const odd = [
+		...users,
+		{ userName: "undated" },
+		{ userName: "zero", lastAccessAt: 0 as unknown as string },
+	];
 	expect(uncheckedUsers(odd, "owner", ["owner", "partner"], since)).toEqual([
 		"undated",
+		"zero",
 	]);
 	expect(() => uncheckedUsers([], "owner", ["owner"], since)).toThrow(/list/);
 });
@@ -71,17 +78,39 @@ it("names whoever used navidrome since the song came and wasn't checked", () => 
 describe("moving a trial away", () => {
 	let options = OPTIONS;
 	let root = "";
+	let made = "";
 	beforeEach(async () => {
-		const musicDir = await mkdtemp(path.join(tmpdir(), "trial-"));
-		options = { musicDir, librarySubdir: "lyterion" };
-		root = path.join(musicDir, "lyterion");
+		made = await mkdtemp(path.join(tmpdir(), "trial-"));
+		options = { musicDir: made, librarySubdir: "lyterion" };
+		root = path.join(made, "lyterion");
 		for (const id of [ONE, TWO]) {
 			await mkdir(path.join(root, "_finds", id, "A/B"), { recursive: true });
 			await writeFile(path.join(root, "_finds", id, "A/B/01 x.opus"), id);
 			await writeFile(path.join(root, "_finds", id, "A/B/01 x.lrc"), "la");
 		}
 	});
-	afterEach(() => rm(options.musicDir, { recursive: true, force: true }));
+	afterEach(async () => {
+		if (made) await rm(made, { recursive: true, force: true });
+		made = "";
+	});
+
+	it("finds a file somebody else put in the folder, not our lyrics and cover", async () => {
+		const dir = path.join(root, "_finds", ONE, "A/B");
+		const files = [{ path: path.join(dir, "01 x.opus"), owned: true }];
+		await writeFile(path.join(dir, "cover.jpg"), "");
+		expect(await strayFiles(ONE, files, options)).toEqual([]);
+		await writeFile(path.join(dir, "extra.flac"), "");
+		expect(await strayFiles(ONE, files, options)).toEqual([
+			path.join(dir, "extra.flac"),
+		]);
+	});
+
+	it("puts a song back where it was", async () => {
+		const song = path.join(root, "_finds", ONE, "A/B/01 x.opus");
+		await moveTrialAway(ONE, options);
+		await moveTrialBack(ONE, options);
+		expect(await readFile(song, "utf8")).toBe(ONE);
+	});
 
 	it("takes the song and its lyrics, leaves the same song kept under another id, and can be taken back for 30 days", async () => {
 		const now = new Date("2026-12-23T10:00:00Z");

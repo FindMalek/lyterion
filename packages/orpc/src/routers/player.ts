@@ -1,13 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-import { getCredentials } from "@lyterion/common/credentials";
 import { followedArtists } from "@lyterion/common/library/followed-artists";
 import { playerSummary } from "@lyterion/common/library/player-summary";
-import { createNativeClient } from "@lyterion/common/navidrome/native";
 import { StartRunError, triggerTask } from "@lyterion/common/pipeline/start";
 import { addWish, wishState } from "@lyterion/common/wishlist/add";
+import { uncheckedListeners } from "@lyterion/common/wishlist/listeners";
 import { keepTrial } from "@lyterion/common/wishlist/remove";
 import { quickWish, searchCandidates } from "@lyterion/common/wishlist/resolve";
-import { isTrial, uncheckedUsers } from "@lyterion/common/wishlist/trial";
+import { isTrial } from "@lyterion/common/wishlist/trial";
 import { env } from "@lyterion/env/server";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
@@ -108,22 +107,16 @@ export const playerRouter = {
 			}),
 		)
 		.handler(async ({ input: { recordingId, checked, since } }) => {
-			const creds = await getCredentials("navidrome");
-			if (!creds)
+			const unchecked = await uncheckedListeners(checked, since);
+			if (!unchecked)
 				throw new ORPCError("PRECONDITION_FAILED", {
 					message: "navidrome isn't set up",
 				});
-			const unchecked = uncheckedUsers(
-				await createNativeClient(creds).users(),
-				creds.user,
-				checked,
-				new Date(since),
-			);
 			if (unchecked.length) return { asked: false, unchecked };
 			try {
 				await triggerTask(
 					"wishlist.remove",
-					{ recordingId },
+					{ recordingId, checked, since },
 					{ ttl: REMOVE_TTL },
 				);
 			} catch (err) {

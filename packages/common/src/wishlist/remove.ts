@@ -12,7 +12,9 @@ import {
 	isTrial,
 	type LibraryOptions,
 	moveTrialAway,
+	moveTrialBack,
 	removalBlock,
+	strayFiles,
 } from "./trial";
 
 /** Remembered here, not only in the player: a player restored from an old backup can't have it removed. */
@@ -33,6 +35,7 @@ export async function removeTrial(
 	options: LibraryOptions,
 ): Promise<RemoveResult> {
 	if (!isTrial(recordingId)) return { removed: false, reason: "not a trial" };
+	let moved = false;
 	return db
 		.transaction(async (tx) => {
 			const files = await tx
@@ -41,6 +44,11 @@ export async function removeTrial(
 				.where(eq(libraryFile.recordingId, recordingId));
 			const block = removalBlock(recordingId, files, options);
 			if (block) return { removed: false, reason: block };
+			if ((await strayFiles(recordingId, files, options)).length)
+				return {
+					removed: false,
+					reason: "its folder has files we didn't write",
+				};
 			await tx
 				.delete(libraryFile)
 				.where(eq(libraryFile.recordingId, recordingId));
@@ -61,10 +69,11 @@ export async function removeTrial(
 				.returning({ id: recording.id });
 			if (gone.length === 0) tx.rollback();
 			// Last, so a move that fails takes the rows back with it.
-			await moveTrialAway(recordingId, options);
+			moved = await moveTrialAway(recordingId, options);
 			return { removed: true };
 		})
-		.catch((err: unknown) => {
+		.catch(async (err: unknown) => {
+			if (moved) await moveTrialBack(recordingId, options);
 			if (err instanceof TransactionRollbackError)
 				return {
 					removed: false,
