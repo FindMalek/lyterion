@@ -3,13 +3,14 @@ import { recording } from "@lyterion/db/schema/library";
 import { migrationRun } from "@lyterion/db/schema/run";
 import { and, count, eq, inArray, lt, notLike, sql } from "drizzle-orm";
 
+import { notHeldByWish } from "../pipeline/live";
 import { TRIAL_PREFIX } from "../wishlist/trial";
 import type { AcquireTodo } from "./persist";
 
 // A run marks its whole backlog `waiting` once, then keeps a small window `queued`; finishing tracks pull the next ones (#4).
 export const ACQUIRE_WINDOW = 20;
 
-const IN_FLIGHT = [
+export const IN_FLIGHT = [
 	"resolving",
 	"queued",
 	"searching",
@@ -18,12 +19,14 @@ const IN_FLIGHT = [
 ] as const;
 const LEFT_BY_A_DEAD_RUN = ["waiting", ...IN_FLIGHT] as const;
 
-/** Only one run is ever running, so anything still waiting or in flight belongs to a run that died. */
+/** Only one library run is ever running, so anything else still waiting or in flight belongs to a run that died. */
 export async function releaseStaleClaims(): Promise<number> {
 	const rows = await db
 		.update(recording)
 		.set({ status: "resolved", updatedAt: new Date() })
-		.where(inArray(recording.status, [...LEFT_BY_A_DEAD_RUN]))
+		.where(
+			and(inArray(recording.status, [...LEFT_BY_A_DEAD_RUN]), notHeldByWish()),
+		)
 		.returning({ id: recording.id });
 	return rows.length;
 }
@@ -37,6 +40,7 @@ export async function markWaiting(): Promise<number> {
 			and(
 				inArray(recording.status, ["resolved", "missing"]),
 				notLike(recording.id, `${TRIAL_PREFIX}%`),
+				notHeldByWish(),
 			),
 		)
 		.returning({ id: recording.id });
@@ -44,7 +48,10 @@ export async function markWaiting(): Promise<number> {
 }
 
 /** Claims up to `limit` waiting tracks, album by album so album mode still sees whole releases. Safe to race. */
-export async function claimWaiting(limit: number): Promise<AcquireTodo[]> {
+export async function claimWaiting(
+	runId: number,
+	limit: number,
+): Promise<AcquireTodo[]> {
 	if (limit <= 0) return [];
 	const rows = await db.execute<{
 		id: string;
@@ -54,7 +61,10 @@ export async function claimWaiting(limit: number): Promise<AcquireTodo[]> {
 		update ${recording} set status = 'queued', updated_at = now()
 		where ${recording.id} in (
 			select ${recording.id} from ${recording}
-			where ${recording.status} = 'waiting'
+			where ${recording.status} = 'waiting' and exists (
+				select 1 from ${migrationRun}
+				where ${migrationRun.id} = ${runId} and ${migrationRun.status} = 'running'
+			)
 			order by ${recording.placedReleaseIds}[1] nulls last, ${recording.id}
 			limit ${limit}
 			for update skip locked
@@ -84,11 +94,20 @@ export async function unclaim(ids: string[]): Promise<void> {
 }
 
 /** True when the track was still in flight, so a crash counts it exactly once. */
-export async function failIfInFlight(id: string): Promise<boolean> {
+export async function failIfInFlight(
+	id: string,
+	before?: Date,
+): Promise<boolean> {
 	const rows = await db
 		.update(recording)
 		.set({ status: "missing", updatedAt: new Date() })
-		.where(and(eq(recording.id, id), inArray(recording.status, [...IN_FLIGHT])))
+		.where(
+			and(
+				eq(recording.id, id),
+				inArray(recording.status, [...IN_FLIGHT]),
+				before && lt(recording.updatedAt, before),
+			),
+		)
 		.returning({ id: recording.id });
 	return rows.length > 0;
 }
@@ -120,7 +139,7 @@ export async function inFlight(): Promise<number> {
 	const [row] = await db
 		.select({ n: count() })
 		.from(recording)
-		.where(inArray(recording.status, [...IN_FLIGHT]));
+		.where(and(inArray(recording.status, [...IN_FLIGHT]), notHeldByWish()));
 	return row?.n ?? 0;
 }
 

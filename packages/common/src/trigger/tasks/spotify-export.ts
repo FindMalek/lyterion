@@ -1,5 +1,6 @@
 import { logger, task } from "@trigger.dev/sdk";
 
+import { runIsLive } from "../../acquire/queue";
 import { claimStage, finishRun } from "../../pipeline/advance";
 import { errorText, updateStageProgress } from "../../pipeline/progress";
 import { exportLibrary } from "../../spotify/export";
@@ -26,6 +27,7 @@ export const spotifyExportTask = task({
 		runId: number;
 		mode?: ExportMode;
 	}) => {
+		if (!(await runIsLive(runId))) return { status: "stale" as const };
 		const startedAt = new Date();
 		const selection = await ownerSpotifyAccount();
 		await updateStageProgress(runId, STAGE, {

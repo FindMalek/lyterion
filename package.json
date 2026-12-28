@@ -34,6 +34,7 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "catalog:",
+		"@electric-sql/pglite": "^0.6.4",
 		"@lyterion/config": "workspace:*",
 		"@types/node": "^26.5.1",
 		"concurrently": "^10.0.5",

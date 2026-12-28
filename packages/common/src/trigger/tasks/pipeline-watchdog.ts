@@ -1,37 +1,65 @@
 import { db } from "@lyterion/db";
-import { migrationRun } from "@lyterion/db/schema/run";
+import { recording } from "@lyterion/db/schema/library";
 import { logger, queues, schedules } from "@trigger.dev/sdk";
 import { eq } from "drizzle-orm";
 
 import { dispatchAcquire } from "../../acquire/dispatch";
-import { inFlight, reapInFlight, waiting } from "../../acquire/queue";
-import { incrementStage } from "../../pipeline/advance";
-import { drained, STALL_MS } from "../../pipeline/stall";
+import {
+	failIfInFlight,
+	IN_FLIGHT,
+	inFlight,
+	reapInFlight,
+	waiting,
+} from "../../acquire/queue";
+import { finishRun, incrementStage } from "../../pipeline/advance";
+import { runningLibraryRun, runningWishRuns } from "../../pipeline/live";
+import { drained, neverAcquired, STALL_MS } from "../../pipeline/stall";
 import { ACQUIRE_STAGE, closeRun } from "./acquire-recording";
 
-/** Fails tracks whose task vanished and closes a run that has nothing left to do. Safe to call any time. */
+async function reapWishRuns(before: Date): Promise<number[]> {
+	const reaped: number[] = [];
+	for (const run of await runningWishRuns()) {
+		const id = String(run.options.recordingId);
+		const [song] = await db
+			.select({ status: recording.status })
+			.from(recording)
+			.where(eq(recording.id, id));
+		if (song && !IN_FLIGHT.some((status) => status === song.status))
+			await closeRun(run.id);
+		else if (song ? await failIfInFlight(id, before) : run.startedAt < before)
+			await finishRun(run.id, "failed");
+		else continue;
+		reaped.push(run.id);
+	}
+	return reaped;
+}
+
+/** Fails tracks whose task vanished and closes runs that have nothing left to do. Safe to call any time. */
 export async function reapStalledRun(now = new Date()) {
-	const [run] = await db
-		.select({ id: migrationRun.id, stages: migrationRun.stages })
-		.from(migrationRun)
-		.where(eq(migrationRun.status, "running"))
-		.limit(1);
-	if (!run) return null;
 	// A paused queue holds claimed tracks on purpose: they aren't lost, so nothing to reap until it resumes.
 	const queue = await queues
 		.retrieve({ type: "custom", name: "acquire" })
 		.catch(() => null);
+	const before = new Date(now.getTime() - STALL_MS);
+	if (!queue?.paused) {
+		const wishes = await reapWishRuns(before);
+		if (wishes.length > 0) logger.warn("stalled wishlist runs", { wishes });
+	}
+	const run = await runningLibraryRun();
+	if (!run) return null;
+	if (neverAcquired(run, before)) {
+		await finishRun(run.id, "failed");
+		logger.warn("run never got to acquire", { runId: run.id });
+		return { runId: run.id, reaped: 0, closed: true };
+	}
 	if (queue?.paused)
 		return { runId: run.id, reaped: 0, closed: false, paused: true };
-	const reaped = await reapInFlight(new Date(now.getTime() - STALL_MS));
+	const reaped = await reapInFlight(before);
 	for (const _ of reaped)
 		await incrementStage(run.id, ACQUIRE_STAGE, { failed: 1 });
-	if (reaped.length > 0) await dispatchAcquire(run.id);
+	if (run.stages[ACQUIRE_STAGE]) await dispatchAcquire(run.id);
 	const left = { inFlight: await inFlight(), waiting: await waiting() };
-	const closed = drained(
-		run.stages as Record<string, { total?: number }>,
-		left,
-	);
+	const closed = drained(run.stages, left);
 	if (closed) await closeRun(run.id);
 	if (reaped.length > 0 || closed)
 		logger.warn("stalled run", {

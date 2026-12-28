@@ -2,7 +2,11 @@ import { env } from "@lyterion/env/server";
 import { logger, task } from "@trigger.dev/sdk";
 
 import { dispatchAcquire } from "../../acquire/dispatch";
-import { markWaiting, releaseStaleClaims } from "../../acquire/queue";
+import {
+	markWaiting,
+	releaseStaleClaims,
+	runIsLive,
+} from "../../acquire/queue";
 import { getCredentials } from "../../credentials/store";
 import { runIdentityResolve } from "../../identity/persist";
 import { createNavidromeClient } from "../../navidrome/client";
@@ -20,6 +24,7 @@ export const identityResolveTask = task({
 	queue: { name: "identity", concurrencyLimit: 1 },
 	maxDuration: 1800,
 	run: async ({ runId }: { runId: number }) => {
+		if (!(await runIsLive(runId))) return { status: "stale" as const };
 		await updateStageProgress(runId, STAGE, {
 			status: "running",
 			startedAt: new Date().toISOString(),

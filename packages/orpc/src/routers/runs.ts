@@ -1,3 +1,4 @@
+import { isLibraryRun } from "@lyterion/common/pipeline/live";
 import {
 	StartRunError,
 	startMigrationRun,
@@ -11,7 +12,7 @@ import { syncState } from "@lyterion/common/spotify/sync-state";
 import { database } from "@lyterion/core";
 import { migrationRun } from "@lyterion/db/schema/run";
 import { ORPCError } from "@orpc/server";
-import { desc } from "drizzle-orm";
+import { and, desc, eq, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { protectedProcedure } from "../procedures";
@@ -23,7 +24,11 @@ export const runsRouter = {
 		database
 			.select()
 			.from(migrationRun)
-			.orderBy(desc(migrationRun.startedAt))
+			// The running sync stays first: songs added meanwhile are newer.
+			.orderBy(
+				desc(and(eq(migrationRun.status, "running"), isLibraryRun) as SQL),
+				desc(migrationRun.startedAt),
+			)
 			.limit(RUNS_LIMIT),
 	),
 

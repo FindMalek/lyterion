@@ -18,3 +18,12 @@ export function drained(
 		left.waiting === 0
 	);
 }
+
+/** Export and identity take 1.5 h at most, so a run this old without an acquire stage lost its task and would block every sync after it (#203). */
+export function neverAcquired(
+	run: { startedAt: Date; stages: Stages },
+	before: Date,
+	acquireStage = "acquire",
+): boolean {
+	return !run.stages[acquireStage]?.total && run.startedAt < before;
+}
