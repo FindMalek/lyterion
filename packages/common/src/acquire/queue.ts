@@ -3,13 +3,14 @@ import { recording } from "@lyterion/db/schema/library";
 import { migrationRun } from "@lyterion/db/schema/run";
 import { and, count, eq, inArray, lt, notLike, sql } from "drizzle-orm";
 
+import { notHeldByWish } from "../pipeline/live";
 import { TRIAL_PREFIX } from "../wishlist/trial";
 import type { AcquireTodo } from "./persist";
 
 // A run marks its whole backlog `waiting` once, then keeps a small window `queued`; finishing tracks pull the next ones (#4).
 export const ACQUIRE_WINDOW = 20;
 
-const IN_FLIGHT = [
+export const IN_FLIGHT = [
 	"resolving",
 	"queued",
 	"searching",
@@ -18,12 +19,14 @@ const IN_FLIGHT = [
 ] as const;
 const LEFT_BY_A_DEAD_RUN = ["waiting", ...IN_FLIGHT] as const;
 
-/** Only one run is ever running, so anything still waiting or in flight belongs to a run that died. */
+/** Only one library run is ever running, so anything else still waiting or in flight belongs to a run that died. */
 export async function releaseStaleClaims(): Promise<number> {
 	const rows = await db
 		.update(recording)
 		.set({ status: "resolved", updatedAt: new Date() })
-		.where(inArray(recording.status, [...LEFT_BY_A_DEAD_RUN]))
+		.where(
+			and(inArray(recording.status, [...LEFT_BY_A_DEAD_RUN]), notHeldByWish()),
+		)
 		.returning({ id: recording.id });
 	return rows.length;
 }
@@ -120,7 +123,7 @@ export async function inFlight(): Promise<number> {
 	const [row] = await db
 		.select({ n: count() })
 		.from(recording)
-		.where(inArray(recording.status, [...IN_FLIGHT]));
+		.where(and(inArray(recording.status, [...IN_FLIGHT]), notHeldByWish()));
 	return row?.n ?? 0;
 }
 

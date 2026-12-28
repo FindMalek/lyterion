@@ -151,7 +151,8 @@ async function countAndContinue(runId: number, placed: boolean) {
 		ACQUIRE_STAGE,
 		placed ? { done: 1 } : { failed: 1 },
 	);
-	await dispatchAcquire(runId);
+	if (!(await wishlistRun(runId)).wish && (await runIsLive(runId)))
+		await dispatchAcquire(runId);
 	if (stageComplete(progress)) await closeRun(runId);
 }
 

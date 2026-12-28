@@ -2,10 +2,11 @@ import { db } from "@lyterion/db";
 import { migrationRun } from "@lyterion/db/schema/run";
 import { env } from "@lyterion/env/server";
 import { configure, runs, tasks } from "@trigger.dev/sdk";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { ExportMode } from "../spotify/sync-state";
 import type { spotifyExportTask } from "../trigger/tasks/spotify-export";
+import { isLibraryRun, runningLibraryRun, runningWishRuns } from "./live";
 
 export class StartRunError extends Error {}
 
@@ -64,18 +65,22 @@ export const PIPELINE_TASKS = [
 	"acquire.recording",
 	"acquire.release",
 ];
-/** Marks older runs cancelled and bulk-cancels their tasks, old deploy versions included. Only jobs created before now. */
+/** Marks the older library run cancelled and bulk-cancels its tasks, old deploy versions included. Only jobs created before now. */
 export async function supersedeRuns(): Promise<number[]> {
 	const stopped = await db
 		.update(migrationRun)
 		.set({ status: "cancelled", finishedAt: new Date() })
-		.where(eq(migrationRun.status, "running"))
+		.where(and(eq(migrationRun.status, "running"), isLibraryRun))
 		.returning({ id: migrationRun.id });
+	// A bulk cancel can't tell an added song's task from the run's: with one going, the run's own are left to finish.
+	const adding = (await runningWishRuns()).length > 0;
 	try {
 		await runs.bulk.cancel({
 			name: `superseded by a new run (was ${stopped.map((r) => r.id).join(", ") || "none running"})`,
 			filter: {
-				taskIdentifier: PIPELINE_TASKS,
+				taskIdentifier: PIPELINE_TASKS.filter(
+					(id) => !adding || id !== "acquire.recording",
+				),
 				status: [
 					"PENDING_VERSION",
 					"DELAYED",
@@ -103,11 +108,7 @@ export async function startMigrationRun(
 	let superseded: number[] = [];
 	if (supersede) superseded = await supersedeRuns();
 	else {
-		const [running] = await db
-			.select({ id: migrationRun.id })
-			.from(migrationRun)
-			.where(eq(migrationRun.status, "running"))
-			.limit(1);
+		const running = await runningLibraryRun();
 		if (running) throw new StartRunError(`run ${running.id} is still running`);
 	}
 

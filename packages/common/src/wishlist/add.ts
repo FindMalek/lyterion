@@ -5,7 +5,8 @@ import { libraryFile, recording } from "@lyterion/db/schema/library";
 import { migrationRun } from "@lyterion/db/schema/run";
 import { and, eq, isNotNull } from "drizzle-orm";
 
-import { StartRunError, triggerTask } from "../pipeline/start";
+import { runningWishRuns } from "../pipeline/live";
+import { triggerTask } from "../pipeline/start";
 import {
 	CUSTOM_LINK_PREFIX,
 	CUSTOM_TRACK_PREFIX,
@@ -15,7 +16,7 @@ import { quickWish, type WishMeta } from "./resolve";
 import { TRIAL_PREFIX } from "./trial";
 
 // Trigger.dev reads priority as seconds ahead in the queue: someone waiting at the player jumps the backlog.
-export const WISHLIST_PRIORITY_S = 600;
+export const WISHLIST_PRIORITY_S = 3600;
 
 export type WishPayload = { runId: number; recordingId: string };
 export type WishAddPayload = WishPayload & { input: string };
@@ -45,17 +46,13 @@ export async function addWish(
 	deps: WishDeps = {},
 	{ trial = false }: { trial?: boolean } = {},
 ): Promise<{ runId: number; recordingId: string; meta: WishMeta }> {
-	const [live] = await db
-		.select({ id: migrationRun.id })
-		.from(migrationRun)
-		.where(eq(migrationRun.status, "running"))
-		.limit(1);
-	if (live)
-		throw new StartRunError(
-			"a run is already in progress, add it when that one finishes",
-		);
-
 	const meta = await (deps.quick ?? quickWish)(input);
+	const same = (await runningWishRuns()).find(
+		({ options }) => options.input === input && options.trial === trial,
+	);
+	if (typeof same?.options.recordingId === "string")
+		return { runId: same.id, recordingId: same.options.recordingId, meta };
+
 	const known = meta.durationMs > 0;
 	const id = randomUUID();
 	const recordingId = `${trial ? TRIAL_PREFIX : "wish-"}${id}`;
@@ -65,7 +62,7 @@ export async function addWish(
 			stages: {
 				acquire: { status: "running", total: 1, done: 0, failed: 0 },
 			},
-			options: { kind: WISHLIST_RUN_KIND, input, trial },
+			options: { kind: WISHLIST_RUN_KIND, input, trial, recordingId },
 		})
 		.returning({ id: migrationRun.id });
 	if (!run) throw new Error("could not start the run");
@@ -90,6 +87,10 @@ export async function addWish(
 			.update(migrationRun)
 			.set({ status: "failed", finishedAt: new Date() })
 			.where(eq(migrationRun.id, run.id));
+		await db
+			.update(recording)
+			.set({ status: "missing" })
+			.where(eq(recording.id, recordingId));
 		throw err;
 	}
 	return { runId: run.id, recordingId, meta };

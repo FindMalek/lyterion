@@ -40,7 +40,10 @@ export function RunControls() {
 		onError: (err) =>
 			toast.error("Couldn't start a run", { description: err.message }),
 	});
-	const running = runs.data?.some((r) => r.status === "running") ?? false;
+	const running =
+		runs.data?.some(
+			(r) => r.status === "running" && r.options.kind !== "wishlist",
+		) ?? false;
 
 	const startButton = (
 		<Button

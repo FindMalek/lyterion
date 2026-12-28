@@ -26,6 +26,9 @@
 		"./wishlist/add": {
 			"default": "./src/wishlist/add.ts"
 		},
+		"./pipeline/live": {
+			"default": "./src/pipeline/live.ts"
+		},
 		"./pipeline/start": {
 			"default": "./src/pipeline/start.ts"
 		},

@@ -633,3 +633,14 @@ with nothing in there that Lyterion didn't write.
 A trial gets one try: no review item, no push, and later runs don't pick it up. The weekly upgrade leaves it alone until it is kept. A kept one stays where it is, since
 a move could change its Navidrome id and lose the like. Reconcile no longer lists wishes for removal: nothing on Spotify
 points at a song added by hand.
+
+## D-056 Added songs run next to a sync (2026-12-28, #203, narrows D-047)
+
+One library run (Spotify export, identity, acquire) at a time, and any number of wishlist runs next to it, one per
+song. All of them share the `acquire` queue, where an added song counts as queued an hour earlier. A wishlist run keeps
+its `recordingId` in its options: while it runs, the library run doesn't release or count that recording, and a wishlist
+run never pulls from the library backlog. Adding the same thing again while it is still going returns the one in
+progress. Restarting a library run leaves added songs alone: while one is going, `acquire.recording` is left out of the
+bulk cancel, so up to 4 downloads of the old run finish and may be fetched twice.
+`pipeline.watchdog` also closes a wishlist run whose song is done, fails one whose song hasn't moved for 6 hours, and
+fails a library run that is 6 hours old without an acquire backlog.
