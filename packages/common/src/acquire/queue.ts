@@ -40,6 +40,7 @@ export async function markWaiting(): Promise<number> {
 			and(
 				inArray(recording.status, ["resolved", "missing"]),
 				notLike(recording.id, `${TRIAL_PREFIX}%`),
+				notHeldByWish(),
 			),
 		)
 		.returning({ id: recording.id });

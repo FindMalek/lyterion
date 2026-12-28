@@ -39,7 +39,7 @@ vi.mock("@trigger.dev/sdk", () => {
 
 import { db } from "@lyterion/db";
 import { dispatchAcquire } from "../../acquire/dispatch";
-import { releaseStaleClaims } from "../../acquire/queue";
+import { markWaiting, releaseStaleClaims } from "../../acquire/queue";
 import type { Provider } from "../../providers/types";
 import { acquireOneSafely } from "../../trigger/tasks/acquire-recording";
 import { reapStalledRun } from "../../trigger/tasks/pipeline-watchdog";
@@ -111,6 +111,12 @@ describe("added songs next to a sync", () => {
 		await song("left-over", "queued");
 		expect(await releaseStaleClaims()).toBe(1);
 		expect(await songStatus(recordingId)).toBe("queued");
+		await db
+			.update(recording)
+			.set({ status: "missing" })
+			.where(eq(recording.id, recordingId));
+		expect(await markWaiting()).toBe(1);
+		expect(await songStatus(recordingId)).toBe("missing");
 	});
 
 	it("doesn't pull the sync's backlog into an added song's run", async () => {
