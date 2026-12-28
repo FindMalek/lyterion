@@ -17,8 +17,8 @@ export async function runningLibraryRun() {
 	return run ?? null;
 }
 
-export function runningWishRuns() {
-	return db
+export function runningWishRuns(tx: Pick<typeof db, "select"> = db) {
+	return tx
 		.select()
 		.from(migrationRun)
 		.where(

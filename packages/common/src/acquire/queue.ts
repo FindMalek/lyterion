@@ -47,7 +47,10 @@ export async function markWaiting(): Promise<number> {
 }
 
 /** Claims up to `limit` waiting tracks, album by album so album mode still sees whole releases. Safe to race. */
-export async function claimWaiting(limit: number): Promise<AcquireTodo[]> {
+export async function claimWaiting(
+	runId: number,
+	limit: number,
+): Promise<AcquireTodo[]> {
 	if (limit <= 0) return [];
 	const rows = await db.execute<{
 		id: string;
@@ -57,7 +60,10 @@ export async function claimWaiting(limit: number): Promise<AcquireTodo[]> {
 		update ${recording} set status = 'queued', updated_at = now()
 		where ${recording.id} in (
 			select ${recording.id} from ${recording}
-			where ${recording.status} = 'waiting'
+			where ${recording.status} = 'waiting' and exists (
+				select 1 from ${migrationRun}
+				where ${migrationRun.id} = ${runId} and ${migrationRun.status} = 'running'
+			)
 			order by ${recording.placedReleaseIds}[1] nulls last, ${recording.id}
 			limit ${limit}
 			for update skip locked
@@ -87,11 +93,20 @@ export async function unclaim(ids: string[]): Promise<void> {
 }
 
 /** True when the track was still in flight, so a crash counts it exactly once. */
-export async function failIfInFlight(id: string): Promise<boolean> {
+export async function failIfInFlight(
+	id: string,
+	before?: Date,
+): Promise<boolean> {
 	const rows = await db
 		.update(recording)
 		.set({ status: "missing", updatedAt: new Date() })
-		.where(and(eq(recording.id, id), inArray(recording.status, [...IN_FLIGHT])))
+		.where(
+			and(
+				eq(recording.id, id),
+				inArray(recording.status, [...IN_FLIGHT]),
+				before && lt(recording.updatedAt, before),
+			),
+		)
 		.returning({ id: recording.id });
 	return rows.length > 0;
 }

@@ -67,6 +67,7 @@ export const PIPELINE_TASKS = [
 ];
 /** Marks the older library run cancelled and bulk-cancels its tasks, old deploy versions included. Only jobs created before now. */
 export async function supersedeRuns(): Promise<number[]> {
+	const before = new Date();
 	const stopped = await db
 		.update(migrationRun)
 		.set({ status: "cancelled", finishedAt: new Date() })
@@ -89,7 +90,7 @@ export async function supersedeRuns(): Promise<number[]> {
 					"EXECUTING",
 					"WAITING",
 				],
-				to: new Date(),
+				to: before,
 			},
 		});
 	} catch (err) {

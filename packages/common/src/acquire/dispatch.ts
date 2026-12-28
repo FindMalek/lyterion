@@ -8,7 +8,10 @@ import { ACQUIRE_WINDOW, claimWaiting, inFlight, unclaim } from "./queue";
 
 /** Tops the window back up to ACQUIRE_WINDOW. Called when a run starts and after every finished track. */
 export async function dispatchAcquire(runId: number): Promise<number> {
-	const claimed = await claimWaiting(ACQUIRE_WINDOW - (await inFlight()));
+	const claimed = await claimWaiting(
+		runId,
+		ACQUIRE_WINDOW - (await inFlight()),
+	);
 	if (claimed.length === 0) return 0;
 	const plan = planAcquire(claimed, !!(await getCredentials("slskd")));
 	try {

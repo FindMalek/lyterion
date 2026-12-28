@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@lyterion/db";
 import { libraryFile, recording } from "@lyterion/db/schema/library";
 import { migrationRun } from "@lyterion/db/schema/run";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 
 import { runningWishRuns } from "../pipeline/live";
 import { triggerTask } from "../pipeline/start";
@@ -47,34 +47,48 @@ export async function addWish(
 	{ trial = false }: { trial?: boolean } = {},
 ): Promise<{ runId: number; recordingId: string; meta: WishMeta }> {
 	const meta = await (deps.quick ?? quickWish)(input);
-	const same = (await runningWishRuns()).find(
-		({ options }) => options.input === input && options.trial === trial,
-	);
-	if (typeof same?.options.recordingId === "string")
-		return { runId: same.id, recordingId: same.options.recordingId, meta };
-
 	const known = meta.durationMs > 0;
 	const id = randomUUID();
 	const recordingId = `${trial ? TRIAL_PREFIX : "wish-"}${id}`;
-	const [run] = await db
-		.insert(migrationRun)
-		.values({
-			stages: {
-				acquire: { status: "running", total: 1, done: 0, failed: 0 },
-			},
-			options: { kind: WISHLIST_RUN_KIND, input, trial, recordingId },
-		})
-		.returning({ id: migrationRun.id });
-	if (!run) throw new Error("could not start the run");
-	await db.insert(recording).values({
-		id: recordingId,
-		title: meta.title,
-		artists: meta.artists,
-		isrcs: meta.isrc ? [meta.isrc] : [],
-		durationMs: meta.durationMs,
-		preferredSpotifyTrackId: customTrackId(meta, id),
-		status: known ? "queued" : "resolving",
+	const { run, same } = await db.transaction(async (tx) => {
+		// Two adds of the same thing at once: the second waits here and then finds the first.
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtext(${`${WISHLIST_RUN_KIND}:${input}`}))`,
+		);
+		const same = (await runningWishRuns(tx)).find(
+			({ options }) =>
+				options.input === input &&
+				options.trial === trial &&
+				typeof options.recordingId === "string",
+		);
+		if (same) return { run: same, same };
+		const [run] = await tx
+			.insert(migrationRun)
+			.values({
+				stages: {
+					acquire: { status: "running", total: 1, done: 0, failed: 0 },
+				},
+				options: { kind: WISHLIST_RUN_KIND, input, trial, recordingId },
+			})
+			.returning();
+		if (!run) throw new Error("could not start the run");
+		await tx.insert(recording).values({
+			id: recordingId,
+			title: meta.title,
+			artists: meta.artists,
+			isrcs: meta.isrc ? [meta.isrc] : [],
+			durationMs: meta.durationMs,
+			preferredSpotifyTrackId: customTrackId(meta, id),
+			status: known ? "queued" : "resolving",
+		});
+		return { run };
 	});
+	if (same)
+		return {
+			runId: run.id,
+			recordingId: String(run.options.recordingId),
+			meta,
+		};
 	try {
 		const send =
 			deps.trigger ??

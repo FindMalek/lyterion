@@ -21,15 +21,14 @@ async function reapWishRuns(before: Date): Promise<number[]> {
 	for (const run of await runningWishRuns()) {
 		const id = String(run.options.recordingId);
 		const [song] = await db
-			.select({ status: recording.status, updatedAt: recording.updatedAt })
+			.select({ status: recording.status })
 			.from(recording)
 			.where(eq(recording.id, id));
 		if (song && !IN_FLIGHT.some((status) => status === song.status))
 			await closeRun(run.id);
-		else if (run.startedAt < before && (!song || song.updatedAt < before)) {
-			await failIfInFlight(id);
+		else if (song ? await failIfInFlight(id, before) : run.startedAt < before)
 			await finishRun(run.id, "failed");
-		} else continue;
+		else continue;
 		reaped.push(run.id);
 	}
 	return reaped;

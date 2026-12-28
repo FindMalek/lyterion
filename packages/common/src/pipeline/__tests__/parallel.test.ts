@@ -38,6 +38,7 @@ vi.mock("@trigger.dev/sdk", () => {
 });
 
 import { db } from "@lyterion/db";
+import { dispatchAcquire } from "../../acquire/dispatch";
 import { releaseStaleClaims } from "../../acquire/queue";
 import type { Provider } from "../../providers/types";
 import { acquireOneSafely } from "../../trigger/tasks/acquire-recording";
@@ -98,10 +99,10 @@ beforeEach(async () => {
 describe("added songs next to a sync", () => {
 	it("adds several while a sync runs, and the same one only once", async () => {
 		await libraryRun();
-		const first = await add("one");
+		const [first, again] = await Promise.all([add("one"), add("one")]);
 		const second = await add("two");
 		expect(second.recordingId).not.toBe(first.recordingId);
-		expect((await add("one")).recordingId).toBe(first.recordingId);
+		expect(again.recordingId).toBe(first.recordingId);
 	});
 
 	it("keeps an added song out of the sync's clean-up", async () => {
@@ -124,7 +125,7 @@ describe("added songs next to a sync", () => {
 
 describe("restarting a sync", () => {
 	it("keeps a download of the stopped sync away from the new backlog", async () => {
-		const old = await libraryRun({ acquire: { total: 2, done: 0, failed: 0 } });
+		const old = await libraryRun({ acquire: { total: 1, done: 0, failed: 0 } });
 		await song("downloading", "queued");
 		const provider = {
 			id: "youtube",
@@ -138,6 +139,7 @@ describe("restarting a sync", () => {
 		await acquireOneSafely({ runId: old, recordingId: "downloading" }, [
 			provider,
 		]);
+		expect(await runStatus(old)).toBe("cancelled");
 		expect(await songStatus("backlog")).toBe("waiting");
 	});
 
@@ -153,6 +155,21 @@ describe("restarting a sync", () => {
 });
 
 describe("dead runs", () => {
+	it("claims nothing for a run that was stopped", async () => {
+		const id = await libraryRun({ acquire: { total: 1, done: 0, failed: 0 } });
+		await song("backlog", "waiting");
+		await supersedeRuns();
+		expect(await dispatchAcquire(id)).toBe(0);
+		expect(await songStatus("backlog")).toBe("waiting");
+	});
+
+	it("doesn't hand back a run from before runs kept their recording", async () => {
+		await db.insert(migrationRun).values({
+			options: { kind: "wishlist", input: "one", trial: false },
+		});
+		expect((await add("one")).recordingId).toMatch(/^wish-/);
+	});
+
 	it("leaves nothing in flight when an added song can't start", async () => {
 		const failing = addWish("one", {
 			quick: async () =>
